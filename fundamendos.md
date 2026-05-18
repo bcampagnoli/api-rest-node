@@ -79,4 +79,46 @@ O correto é instalar o supertest:
 Ao importar o supertest, se apresentar algum erro no código, vc precisa instalar separadamente como pacote de desenvolvimento o type/supertest
 - npm i -D @types/supertest
 
+Sobre o deploy da aplicação
+Nenhuma plataforma de deploy vai entender o código typescript, por isso precisamos converter para javascript. 
 
+A primeira opção é seguir as instruções abaixo, porém, pode ser lento dependendo do tamanho do projeto. Essa opção não é recomendada.
+Precisamos alterar o arquivo tsconfig.json:
+- Em "Modules", descomente e altere o valor de rootDir para "./src" e em outDir, altere para "./build"
+- Depois execute: 
+    - npx tsc
+
+A segunda opção é instalar o pacote abaixo. Ela é uma ferramenta de build para converter o código para javascript:
+- npm i tsup -D
+- no arquivo package.json, crie a linha chamada "build": "tsup src"
+- após a conversão, todo o código js vai apresentar algum tipo de erro por causa do eslint. Para corrigir isso, criamos o arquivo .eslintignore
+
+Para fazer o deploy de fato, tem vários serviços gratuitos mas dificilmente vc conseguirá usar esse serviço se a aplicação crescer. 
+Vou usar o render(www.render.com)
+- a primeira coisa a fazer é criar o banco de dados;
+    - clique em Postgres
+        - name: coloque o nome do seu DB
+        - Region: use Ohio
+        - Clique em Create Database
+        - IMPORTANTE: Como é um serviço gratuito, depois de 90 dias o banco de dados é zerado
+
+- depois precisamos fazer um ajuste no nosso projeto
+    - AJuste na variável de ambiente no index.ts
+        - Adicione a variável DATABASE_CLIENT: z.enum(['sqlite', 'pg'])
+    - Como a aplicação pode receber tanto o sqlite como postgres, precisamos instalar o módulo do postgres
+        - npm i pg
+    - Adicionar a variável de ambiente nos arquivos .env
+    - No arquivo database.ts, precisamos ajustar o código:
+        - client mudou para: client: env.DATABASE_CLIENT
+        - a connection tb vai ser diferente pq a conexão do sqlite é no formato de objeto.
+
+- forçar a versão do node que vc usou pra desenvolver
+    - pra isso, altere o package.json
+        - "engine": {
+                "node": "18"
+            },
+
+- ajustar o código usado na variável PORT
+    - Atualmente está assim: z.number().default(3333)
+    - Ajustar para z.coerce.number().default(3333)
+    - Não importa o tipo de valor que recebo na porta, o COERCE coerce converte para número
