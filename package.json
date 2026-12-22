@@ -10,7 +10,9 @@
     "dev": "tsx watch src/server.ts",
     "knex": "tsx ./node_modules/knex/bin/cli.js",
     "lint": "eslint src test db --fix",
-    "test": "vitest"
+    "test": "vitest",
+    "build": "tsup src/server.ts --out-dir build --format esm --clean",
+    "start": "node build/server.js"
   },
   "keywords": [],
   "author": "",
@@ -22,6 +24,7 @@
     "@types/supertest": "^7.2.0",
     "eslint": "^9.39.5",
     "supertest": "^7.2.2",
+    "tsup": "^8.5.1",
     "tsx": "^4.21.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.6"
