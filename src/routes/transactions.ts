@@ -1,95 +1,117 @@
-import type { FastifyInstance } from 'fastify';
-import { knex2 } from '../database.js';
-import { z } from 'zod';
-import { request } from 'https';
-import crypto from 'node:crypto';
-import { checkSessionIdExists } from '../middlewares/check-session-id-exists.js';
-export async function transacrionsRoutes(app: FastifyInstance) {
-    app.post('/', async(request, reply) => {
-        const createTransactionBodySchema = z.object({
-            title: z.string(),
-            amount: z.number(),
-            type: z.enum(['credit', 'debit']),
-        });
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import { randomUUID } from 'node:crypto'
+import { knex } from '../database.js'
+import { checkSessionIdExists } from '../middlewares/check-session-id-exists.js'
 
-        const { title, amount, type } = createTransactionBodySchema.parse(request.body)
+export async function transactionsRoutes(app: FastifyInstance) {
+  app.post('/', async (request, reply) => {
+    const createTransactionBodySchema = z.object({
+      title: z.string().min(1),
+      amount: z.number().positive(),
+      type: z.enum(['credit', 'debit']),
+    })
 
-        let sessionId = request.cookies.sessionId;// isso procura no cookie se já existe um sessionId, se existir, ele retorna o valor do sessionId, se não existir, ele retorna undefined
+    const { title, amount, type } = createTransactionBodySchema.parse(request.body)
 
-        if (!sessionId) {
-            sessionId = crypto.randomUUID(); // se não existir um sessionId, ele cria um novo sessionId usando o crypto.randomUUID() e atribui o valor do sessionId a variável sessionId
-            reply.cookie('sessionId', sessionId, { // o reply salva a informação no cookie
-                path: '/', // com o /, qualquer rota pode aecssar o cookie
-                maxAge: 1000 * 60 * 60 * 24 * 7, // o cookie expira em 7 dias. Posso usar o expires tb, mas preciso passar a data exata em que ele expira
-            })
-        }
+    let sessionId = request.cookies.sessionId // isso procura no cookie se já existe um sessionId, se existir, ele retorna o valor do sessionId, se não existir, ele retorna undefined
 
-        await knex2('transactions').insert({
-            id: crypto.randomUUID(),
-            title: 'Transação de teste',
-            amount: type === 'credit' ? amount : amount * -1, // se for um crédito, o valor é positivo, se for um débito, o valor é negativo
-            session_id: sessionId,
-        }).returning('*'); // o returnin é necessário para retornar os dados da transação criada, caso contrário, o Knex não retorna nada, mesmo que a transação seja criada com sucesso.
+    if (!sessionId) {
+      sessionId = randomUUID() // se não existir um sessionId, ele cria um novo sessionId e atribui o valor à variável sessionId
+      reply.cookie('sessionId', sessionId, { // o reply salva a informação no cookie
+        path: '/', // com o /, qualquer rota pode acessar o cookie
+        maxAge: 60 * 60 * 24 * 7, // o cookie expira em 7 dias. ATENÇÃO: no @fastify/cookie o maxAge é em SEGUNDOS (não milissegundos)
+        httpOnly: true, // impede que o JavaScript do navegador leia o cookie
+        sameSite: 'lax',
+      })
+    }
 
-        return reply.status(201).send();
-    });
+    await knex('transactions').insert({
+      id: randomUUID(),
+      title,
+      amount: type === 'credit'
+        ? amount
+        : amount * -1, // se for um crédito, o valor é positivo, se for um débito, o valor é negativo
+      session_id: sessionId,
+    })
 
-    app.get(
-        '/', 
-        {
-            preHandler: [checkSessionIdExists],//o preHandler é um hook do Fastify que é executado antes do handler da rota, ou seja, antes de executar a função que retorna as transações, ele executa a função checkSessionIdExists, que verifica se o sessionId existe no cookie, se não existir, ele retorna um erro 401, caso contrário, ele permite que a função continue e retorne as transações.
+    return reply.status(201).send()
+  })
+
+  app.get(
+    '/',
+    {
+      preHandler: [checkSessionIdExists], // o preHandler é um hook do Fastify que é executado antes do handler da rota: se o sessionId não existir no cookie, retorna 401; caso contrário, segue para o handler.
+    },
+    async (request) => {
+      const { sessionId } = request.cookies
+      const transactions = await knex('transactions')
+        .where('session_id', sessionId)
+        .select('*')
+
+      // no PostgreSQL, colunas decimal voltam como string: convertemos para número
+      return {
+        transactions: transactions.map((transaction) => ({
+          ...transaction,
+          amount: Number(transaction.amount),
+        })),
+      }
+    },
+  )
+
+  app.get(
+    '/summary',
+    {
+      preHandler: [checkSessionIdExists],
+    },
+    async (request) => {
+      const { sessionId } = request.cookies
+      const summary = await knex('transactions')
+        .where({
+          session_id: sessionId,
+        })
+        .sum('amount', { as: 'amount' })
+        .first()
+
+      // sem transações, o sum retorna null; no PostgreSQL, retorna string
+      return {
+        summary: {
+          amount: Number(summary?.amount ?? 0),
         },
-        async(request, reply) => {
-            const { sessionId } = request.cookies;
-            const transactions = await knex2('transactions')
-            .where('session_id', sessionId)
-            .select('*');
+      }
+    },
+  )
 
-            return {
-                transactions,
-            }
-        }
-    );
+  app.get(
+    '/:id',
+    {
+      preHandler: [checkSessionIdExists],
+    },
+    async (request, reply) => {
+      const getTransactionParamsSchema = z.object({
+        id: z.uuid(),
+      })
 
-    app.get('/:id', 
-        {
-            preHandler: [checkSessionIdExists],
-        }, 
-        async(request) => {
-        const getTransactionParamsSchema = z.object({
-            id: z.string().uuid(),
-        });
-        const { sessionId } = request.cookies;
+      const { sessionId } = request.cookies
+      const { id } = getTransactionParamsSchema.parse(request.params)
 
-        const { id } = getTransactionParamsSchema.parse(request.params);
-        const transaction = await knex2('transactions')
-        // .where({ id })
-        // .andWhere({ session_id: sessionId }) // essa é uma possibilidade qdo tem 2 consições no where
-        .where ({
-            session_id: sessionId,
-            id, // como o nome da chame é igual ao nome do valor, posso usar a sintaxe curta
+      const transaction = await knex('transactions')
+        .where({
+          session_id: sessionId,
+          id, // como o nome da chave é igual ao nome do valor, posso usar a sintaxe curta
         })
-        .first();
+        .first()
 
-        return {
-            transaction,
-        }
-    })
+      if (!transaction) {
+        return reply.status(404).send({ error: 'Transaction not found' })
+      }
 
-    app.get('/summary',
-        {
-            preHandler: [checkSessionIdExists],
-        },  
-        async(request) => {
-        const { sessionId } = request.cookies;
-        const summary = await knex2('transactions').sum('amount', { as: 'amount' })
-        .where ({
-            session_id: sessionId,
-        })
-        .first();
-
-        return {
-            summary,
-        }
-    })
+      return {
+        transaction: {
+          ...transaction,
+          amount: Number(transaction.amount),
+        },
+      }
+    },
+  )
 }
