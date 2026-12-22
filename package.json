@@ -3,13 +3,13 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
-  "engine": {
+  "engines": {
     "node": ">=18"
   },
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "knex": "tsx ./node_modules/knex/bin/cli.js",
-    "lint": "eslint src --ext .ts --fix",
+    "lint": "eslint src test db --fix",
     "test": "vitest"
   },
   "keywords": [],
@@ -20,7 +20,7 @@
     "@rocketseat/eslint-config": "^3.0.12",
     "@types/node": "^25.6.0",
     "@types/supertest": "^7.2.0",
-    "eslint": "^8.57.1",
+    "eslint": "^9.39.5",
     "supertest": "^7.2.2",
     "tsx": "^4.21.0",
     "typescript": "^6.0.3",
